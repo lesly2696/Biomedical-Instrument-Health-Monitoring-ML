@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Biomedical Engineer Diagnostics Dashboard</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body class="bg-light">
+  <nav class="navbar navbar-expand-lg navbar-dark bg-dark mb-4">
+    <div class="container-fluid px-4">
+      <a class="navbar-brand fw-semibold" href="/dashboard">Audiometer Engineer Diagnostics UI</a>
+      <div class="navbar-nav ms-auto">
+        <a class="nav-link" href="/">Proforma Input</a>
+        <a class="nav-link active" href="/dashboard">Engineer Dashboard</a>
+      </div>
+    </div>
+  </nav>
+
+  <div class="container-fluid px-4 pb-5">
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for category, message in messages %}
+          <div class="alert alert-{{ category }} alert-dismissible fade show" role="alert">
+            {{ message }}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+          </div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <!-- Top Controls: Title, Add Button & Instrument Filter -->
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+      <h4 class="mb-0">Live Instrument Telemetry &amp; ML Triage</h4>
+      <div class="d-flex align-items-center gap-2">
+        <button type="button" class="btn btn-primary btn-sm" onclick="openAddModal()">
+          + Add New Record
+        </button>
+        <form method="GET" action="/dashboard" class="d-flex gap-2">
+          <select name="instrument_id" class="form-select form-select-sm" onchange="this.form.submit()">
+            <option value="ALL" {% if selected_inst == 'ALL' %}selected{% endif %}>All Instruments</option>
+            {% for inst in instruments %}
+              <option value="{{ inst }}" {% if selected_inst == inst %}selected{% endif %}>{{ inst }}</option>
+            {% endfor %}
+          </select>
+        </form>
+      </div>
+    </div>
+
+    {% if latest %}
+    <!-- Top KPI Cards -->
+    <div class="row g-3 mb-4">
+      <div class="col-md-3">
+        <div class="card shadow-sm border-0 h-100">
+          <div class="card-body">
+            <div class="text-muted small">Latest Instrument Health</div>
+            <h4 class="fw-bold mt-1 mb-0">{{ latest.pred_instrument_health }}</h4>
+            <small class="text-secondary">Est. Cycle Life: {{ latest.pred_cycle_duration_days }} days</small>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="card shadow-sm border-0 h-100">
+          <div class="card-body">
+            <div class="text-muted small">Latest Mean AC / Next Forecast</div>
+            <h4 class="fw-bold mt-1 mb-0">{{ "%.2f"|format(latest.mean_AC) }} dB &rarr; {{ "%.2f"|format(latest.forecast_next_mean_ac) }} dB</h4>
+            <small class="text-secondary">Delta: {{ "%+.2f"|format(latest.forecast_drift_delta_db) }} dB</small>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="card shadow-sm border-0 h-100">
+          <div class="card-body">
+            <div class="text-muted small">Spikes Obeserved (Last 200)</div>
+            <h4 class="fw-bold text-danger mt-1 mb-0">{{ anomaly_count }}</h4>
+            <small class="text-secondary">Latest Score: {{ latest.anomaly_score }}</small>
+          </div>
+        </div>
+      </div>
+      <div class="col-md-3">
+        <div class="card shadow-sm border-0 h-100">
+          <div class="card-body">
+            <div class="text-muted small">Priority Alerts (Last 200)</div>
+            <h4 class="fw-bold mt-1 mb-0">
+              <span class="text-danger">{{ critical_count }} Critical</span> /
+              <span class="text-warning">{{ high_count }} High</span>
+            </h4>
+            <small class="text-secondary">Latest Status: {{ latest.maintenance_priority }}</small>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Trend Chart -->
+    <div class="card shadow-sm border-0 mb-4">
+      <div class="card-body">
+        <h6 class="card-title mb-3">Actual Mean AC vs. SARIMAX(1,1,1) Next-Step Forecast (Last 30 Checks)</h6>
+        <canvas id="acChart" height="75"></canvas>
+      </div>
+    </div>
+    {% endif %}
+
+    <!-- Diagnostics Log Table with Edit & Delete -->
+    <div class="card shadow-sm border-0">
+      <div class="card-body">
+        <h6 class="card-title mb-3">Recent Diagnostic Logs (Latest 200 Records)</h6>
+        <div class="table-responsive">
+          <table class="table table-sm table-hover align-middle">
+            <thead class="table-dark">
+              <tr>
+                <th>ID</th>
+                <th>Date</th>
+                <th>Instrument</th>
+                <th>Priority</th>
+                <th>Hardware (AC/BC/SW/FF)</th>
+                <th>Mean AC</th>
+                <th>Next Forecast</th>
+                <th>Asymmetry</th>
+                <th>Anomaly</th>
+                <th>Health State</th>
+                <th>Cycle Days</th>
+                <th>Diagnostic Note</th>
+                <th class="text-end">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for r in records %}
+              <tr>
+                <td class="text-muted small">#{{ r.record_id }}</td>
+                <td>{{ r.check_date }}</td>
+                <td class="fw-semibold">{{ r.instrument_id }}</td>
+                <td>
+                  {% if r.maintenance_priority == 'Critical' %}
+                    <span class="badge bg-danger">Critical</span>
+                  {% elif r.maintenance_priority == 'High' %}
+                    <span class="badge bg-warning text-dark">High</span>
+                  {% elif r.maintenance_priority == 'Medium' %}
+                    <span class="badge bg-info text-dark">Medium</span>
+                  {% else %}
+                    <span class="badge bg-success">Low</span>
+                  {% endif %}
+                </td>
+                <td>{{ r.ac_working }}/{{ r.bc_working }}/{{ r.response_switch_working }}/{{ r.ff_working }}</td>
+                <td>{{ "%.2f"|format(r.mean_AC) }} dB</td>
+                <td>{{ "%.2f"|format(r.forecast_next_mean_ac) }} dB</td>
+                <td>{{ "%.2f"|format(r.ear_asymmetry) }} dB</td>
+                <td>
+                  {% if r.iso_anomaly == 1 %}
+                    <span class="badge bg-danger">YES ({{ r.anomaly_score }})</span>
+                  {% else %}
+                    <span class="text-muted">No</span>
+                  {% endif %}
+                </td>
+                <td>{{ r.pred_instrument_health }}</td>
+                <td>{{ r.pred_cycle_duration_days }}</td>
+                <td class="small">{{ r.diagnostic_note }}</td>
+                <td class="text-end text-nowrap">
+                  <button type="button" class="btn btn-outline-primary btn-sm py-0 px-2 me-1" onclick="openEditModal({{ r.record_id }})">
+                    Edit
+                  </button>
+                  <form method="POST" action="/delete_record/{{ r.record_id }}" class="d-inline" onsubmit="return confirm('Delete record #{{ r.record_id }} ({{ r.check_date }}) permanently from all tables?');">
+                    <input type="hidden" name="selected_inst" value="{{ selected_inst }}">
+                    <button type="submit" class="btn btn-outline-danger btn-sm py-0 px-2">Delete</button>
+                  </form>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Shared Modal for Add & Edit Record -->
+  <div class="modal fade" id="recordModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-xl modal-dialog-scrollable">
+      <div class="modal-content">
+        <form id="recordForm" method="POST" action="/add_record">
+          <input type="hidden" name="selected_inst" value="{{ selected_inst }}">
+          <div class="modal-header bg-dark text-white">
+            <h5 class="modal-title" id="recordModalTitle">Add New QC Record</h5>
+            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <div class="row g-3 mb-3">
+              <div class="col-md-4">
+                <label class="form-label fw-semibold">Check Date</label>
+                <input type="date" name="check_date" id="f_check_date" value="{{ today }}" class="form-control form-control-sm" required>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label fw-semibold">Instrument ID</label>
+                <input type="text" name="instrument_id" id="f_instrument_id" value="Piano01" class="form-control form-control-sm" required>
+              </div>
+              <div class="col-md-4">
+                <label class="form-label fw-semibold">Clinician / Engineer ID</label>
+                <input type="text" name="clinician_id" id="f_clinician_id" value="ENG_ADMIN" class="form-control form-control-sm" required>
+              </div>
+            </div>
+
+            <h6 class="text-secondary border-bottom pb-1 mb-2">Hardware Checks (1 = Working, 0 = Fault)</h6>
+            <div class="row g-2 mb-3">
+              <div class="col-md-3">
+                <label class="form-label small">AC Working</label>
+                <select name="ac_working" id="f_ac_working" class="form-select form-select-sm">
+                  <option value="1">1 - Working</option>
+                  <option value="0">0 - Fault</option>
+                </select>
+              </div>
+              <div class="col-md-3">
+                <label class="form-label small">BC Working</label>
+                <select name="bc_working" id="f_bc_working" class="form-select form-select-sm">
+                  <option value="1">1 - Working</option>
+                  <option value="0">0 - Fault</option>
+                </select>
+              </div>
+              <div class="col-md-3">
+                <label class="form-label small">Response Switch</label>
+                <select name="response_switch_working" id="f_response_switch_working" class="form-select form-select-sm">
+                  <option value="1">1 - Working</option>
+                  <option value="0">0 - Fault</option>
+                </select>
+              </div>
+              <div class="col-md-3">
+                <label class="form-label small">FF Working</label>
+                <select name="ff_working" id="f_ff_working" class="form-select form-select-sm">
+                  <option value="1">1 - Working</option>
+                  <option value="0">0 - Fault</option>
+                </select>
+              </div>
+            </div>
+
+            <h6 class="text-secondary border-bottom pb-1 mb-2">Air Conduction (AC) Thresholds (dB HL)</h6>
+            <div class="row g-2 mb-2">
+              {% for col in ac_rt_cols %}
+              <div class="col-md-2">
+                <label class="form-label small">{{ col }}</label>
+                <input type="number" step="1" name="{{ col }}" id="f_{{ col }}" class="form-control form-control-sm">
+              </div>
+              {% endfor %}
+            </div>
+            <div class="row g-2 mb-3">
+              {% for col in ac_lt_cols %}
+              <div class="col-md-2">
+                <label class="form-label small">{{ col }}</label>
+                <input type="number" step="1" name="{{ col }}" id="f_{{ col }}" class="form-control form-control-sm">
+              </div>
+              {% endfor %}
+            </div>
+
+            <h6 class="text-secondary border-bottom pb-1 mb-2">Bone Conduction (BC) Thresholds (dB HL)</h6>
+            <div class="row g-2 mb-3">
+              {% for col in bc_cols %}
+              <div class="col-md-2">
+                <label class="form-label small">{{ col }}</label>
+                <input type="number" step="1" name="{{ col }}" id="f_{{ col }}" class="form-control form-control-sm">
+              </div>
+              {% endfor %}
+            </div>
+
+            <h6 class="text-secondary border-bottom pb-1 mb-2">Free Field (FF) Thresholds (dB HL)</h6>
+            <div class="row g-2 mb-2">
+              {% for col in ff_rt_cols %}
+              <div class="col-md-2">
+                <label class="form-label small">{{ col }}</label>
+                <input type="number" step="1" name="{{ col }}" id="f_{{ col }}" class="form-control form-control-sm">
+              </div>
+              {% endfor %}
+            </div>
+            <div class="row g-2">
+              {% for col in ff_lt_cols %}
+              <div class="col-md-2">
+                <label class="form-label small">{{ col }}</label>
+                <input type="number" step="1" name="{{ col }}" id="f_{{ col }}" class="form-control form-control-sm">
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="recordModalSubmit">Save &amp; Run ML Diagnostics</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script>
+    const RAW_RECORDS = {{ raw_map | tojson }};
+    const NUMERIC_COLS = {{ (ac_rt_cols + ac_lt_cols + bc_cols + ff_rt_cols + ff_lt_cols) | tojson }};
+    const STATUS_COLS = ['ac_working', 'bc_working', 'response_switch_working', 'ff_working'];
+    const TODAY_STR = "{{ today }}";
+
+    function openAddModal() {
+      const form = document.getElementById('recordForm');
+      form.action = '/add_record';
+      document.getElementById('recordModalTitle').textContent = 'Add New QC Record';
+      document.getElementById('recordModalSubmit').textContent = 'Save & Run ML Diagnostics';
+
+      document.getElementById('f_check_date').value = TODAY_STR;
+      document.getElementById('f_instrument_id').value = 'Piano01';
+      document.getElementById('f_clinician_id').value = 'ENG_ADMIN';
+      STATUS_COLS.forEach(c => document.getElementById('f_' + c).value = '1');
+      NUMERIC_COLS.forEach(c => document.getElementById('f_' + c).value = '');
+
+      new bootstrap.Modal(document.getElementById('recordModal')).show();
+    }
+
+    function openEditModal(recordId) {
+      const data = RAW_RECORDS[recordId];
+      if (!data) {
+        alert('Raw record details not found for ID #' + recordId);
+        return;
+      }
+
+      const form = document.getElementById('recordForm');
+      form.action = '/edit_record/' + recordId;
+      document.getElementById('recordModalTitle').textContent = 'Edit QC Record #' + recordId;
+      document.getElementById('recordModalSubmit').textContent = 'Update & Re-Score Record #' + recordId;
+
+      document.getElementById('f_check_date').value = data.check_date || TODAY_STR;
+      document.getElementById('f_instrument_id').value = data.instrument_id || 'Piano01';
+      document.getElementById('f_clinician_id').value = data.clinician_id || 'ENG_ADMIN';
+
+      STATUS_COLS.forEach(c => {
+        document.getElementById('f_' + c).value = (data[c] !== null && data[c] !== undefined) ? String(data[c]) : '1';
+      });
+      NUMERIC_COLS.forEach(c => {
+        const val = data[c];
+        document.getElementById('f_' + c).value = (val !== null && val !== undefined && !Number.isNaN(val)) ? val : '';
+      });
+
+      new bootstrap.Modal(document.getElementById('recordModal')).show();
+    }
+
+    const ctx = document.getElementById('acChart');
+    if (ctx) {
+      new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: {{ chart_labels | tojson }},
+          datasets: [
+            {
+              label: 'Actual Mean AC (dB)',
+              data: {{ chart_mean_ac | tojson }},
+              borderColor: '#0d6efd',
+              tension: 0.25
+            },
+            {
+              label: 'SARIMAX Forecast Mean AC (dB)',
+              data: {{ chart_forecast_ac | tojson }},
+              borderColor: '#dc3545',
+              borderDash: [5, 5],
+              tension: 0.25
+            }
+          ]
+        }
+      });
+    }
+  </script>
+</body>
+</html>

@@ -1,0 +1,9 @@
+flask
+sqlalchemy
+mysql-connector-python
+python-dotenv
+pandas
+numpy
+scikit-learn
+statsmodels
+joblib
