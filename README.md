@@ -38,12 +38,31 @@ This project aims to introduce data-driven predictive monitoring to support proa
 
 ## System Architecture
 
-1. **Data Input:** Audiometer calibration data.
-2. **Data Processing:** Cleaning and feature engineering.
-3. **Database:** SQL-based data storage.
-4. **Machine Learning:** Forecasting, anomaly detection and health prediction.
-5. **Inference Engine:** Integrates model predictions.
-6. **Dashboard:** Displays instrument health, forecasts, spikes and priority alerts.
+
+## System Architecture
+
+```mermaid
+flowchart TD
+    A[ Audiometer Calibration CSV ] --> B[ Data Cleaning and Feature Engineering ]
+
+    B --> C[(SQL Database)]
+
+    C --> D[Machine Learning Layer]
+
+    D --> E[SARIMAX Forecasting]
+    D --> F[Isolation Forest Anomaly Detection]
+    D --> G[Ridge Health Prediction]
+
+    E --> H[Inference Hub]
+    F --> H
+    G --> H
+
+    H --> I[Flask Application]
+    I --> J[Instrument Health Dashboard]
+    I --> K[Forecast and Spike Monitoring]
+    I --> L[Priority Alerts]
+```
+
 
 ## Machine Learning Components
 
