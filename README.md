@@ -108,19 +108,20 @@ ML_project/
 └── seed_csv.py
 ```
 
+
 ## Application Screenshots
 
-### Dashboard Overview
-![Dashboard Overview](docs/images/dashboard-overview.png)
+### 1. Instrument Health Monitoring Dashboard
+![Dashboard](docs/images/Dashboard%203.png)
 
-### Forecasting
-![Forecast Chart](docs/images/forecast-chart.png)
+### 2. Audiometer QC Data Entry
+![QC Input](docs/images/Dashboard1.png)
 
-### Instrument Health
-![Instrument Health](docs/images/instrument-health.png)
+### 3. Calibration Parameters
+![Calibration Form](docs/images/Dashboard2.png)
 
-### Priority Alerts
-![Priority Alerts](docs/images/priority-alerts.png)
+### 4. Historical Diagnostic Logs
+![Diagnostic Logs](docs/images/Dashboard4.png)
 
 
 ## Installation and Execution
