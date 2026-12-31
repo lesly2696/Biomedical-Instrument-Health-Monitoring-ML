@@ -108,6 +108,21 @@ ML_project/
 └── seed_csv.py
 ```
 
+## Application Screenshots
+
+### Dashboard Overview
+![Dashboard Overview](docs/images/dashboard-overview.png)
+
+### Forecasting
+![Forecast Chart](docs/images/forecast-chart.png)
+
+### Instrument Health
+![Instrument Health](docs/images/instrument-health.png)
+
+### Priority Alerts
+![Priority Alerts](docs/images/priority-alerts.png)
+
+
 ## Installation and Execution
 
 ### 1. Clone the repository
